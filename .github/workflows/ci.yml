@@ -7,6 +7,8 @@ on:
         required: true
         type: string
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main]
     tags: ['v*']
@@ -14,6 +16,7 @@ permissions:
   contents: read
 jobs:
   test:
+    if: github.event_name != 'pull_request' || github.event.action != 'closed' || github.event.pull_request.merged == true
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
@@ -21,13 +24,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag || github.sha }}
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.5'
           cache: true
       - run: go test -race ./...
       - run: go vet ./...
+      - run: python -m unittest discover -s scripts -p 'test_*.py'
       - name: Native binary smoke test
         env:
           MSYS_NO_PATHCONV: '1'
@@ -37,14 +41,10 @@ jobs:
           go build -o smoke.exe .
           ./smoke.exe /version
           printf '/lang pt\n/help\n/code\n/details\n/clear\n/exit\n' | ./smoke.exe --plain
-  release:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+  build:
     needs: test
-    env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,21 +53,86 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: true
-      - name: Validate tag and absence of release
+      - name: Build release candidate
+        run: |
+          version=$(python3 scripts/release_plan.py)
+          bash scripts/build.sh "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pqc-check-pr-${{ github.event.number }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+          retention-days: 14
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true)
+    needs: test
+    env:
+      REQUESTED_TAG: ${{ inputs.tag || github.ref_name }}
+      AUTO_RELEASE: ${{ github.event_name == 'pull_request' }}
+      SOURCE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Select version and create annotated tag after merge
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          # Read the remote tag object without trusting checkout's local tag ref.
-          git fetch origin "refs/tags/$RELEASE_TAG"
-          test "$(git cat-file -t FETCH_HEAD)" = tag
-          git checkout --detach FETCH_HEAD
-          git merge-base --is-ancestor HEAD origin/main
+          git fetch origin main --tags
+          mkdir -p dist
+          if [[ "$AUTO_RELEASE" == true ]]; then
+            git merge-base --is-ancestor "$SOURCE_SHA" origin/main
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            python3 scripts/auto_release_tag.py --commit "$SOURCE_SHA" --event "$GITHUB_EVENT_PATH" --repository "$GITHUB_REPOSITORY" --github-output "$GITHUB_OUTPUT" --notes dist/RELEASE_NOTES.md
+          else
+            [[ "$REQUESTED_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            git fetch origin "refs/tags/$REQUESTED_TAG"
+            test "$(git cat-file -t FETCH_HEAD)" = tag
+            git checkout --detach FETCH_HEAD
+            git merge-base --is-ancestor HEAD origin/main
+            echo "tag=$REQUESTED_TAG" >> "$GITHUB_OUTPUT"
+            printf 'Standalone macOS and Windows executables. Verify SHA256SUMS before running. Binaries are unsigned.\n' > dist/RELEASE_NOTES.md
+          fi
+      - name: Check publication and tag
+        id: publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --slurp > /tmp/releases.json
-          jq -e --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name == $tag)] | length == 0' /tmp/releases.json
-      - run: bash scripts/build.sh "$RELEASE_TAG"
-      - name: Publish immutable assets
+          exists=$(jq -r --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name == $tag)] | length > 0' /tmp/releases.json)
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+          if [[ "$exists" == true ]]; then
+            echo "$RELEASE_TAG already published; leaving tag and release unchanged."
+            exit 0
+          fi
+          if [[ "$AUTO_RELEASE" == true ]]; then
+            test "$(git cat-file -t "$RELEASE_TAG")" = tag
+            test "$(git rev-list -n 1 "$RELEASE_TAG")" = "$SOURCE_SHA"
+            git checkout --detach "$RELEASE_TAG"
+          fi
+      # GITHUB_TOKEN-created tags do not trigger another push workflow.
+      # Build and publish here, using the tag as the version source.
+      - name: Build tagged source
+        if: steps.publication.outputs.exists == 'false'
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: bash scripts/build.sh "$RELEASE_TAG"
+      - name: Publish release and brief change notes
+        if: steps.publication.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "$RELEASE_TAG" dist/*.zip dist/SHA256SUMS --verify-tag --title "PQC Check $RELEASE_TAG" --notes "Standalone macOS and Windows executables. Verify SHA256SUMS before running. Binaries are unsigned. See README for scope and limitations."
+          gh release create "$RELEASE_TAG" dist/*.zip dist/SHA256SUMS --verify-tag --title "PQC Check $RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md

@@ -18,9 +18,11 @@ import (
 var version = "dev"
 
 type app struct {
-	lang string
-	last *probe.Report
-	out  io.Writer
+	lang  string
+	last  *probe.Report
+	out   io.Writer
+	rich  bool
+	color bool
 }
 
 func (a *app) tr(en, pt string) string {
@@ -53,6 +55,9 @@ Exemplos: example.com | example.com:443 | https://example.com/caminho?ignorado=t
 --plain   interface de texto simples (opção ao iniciar)`))
 }
 func (a *app) status(r probe.Result) string {
+	if !r.Verified && (r.Kind == "hybrid" || r.Kind == "pq" || r.Kind == "classical") {
+		return a.tr("INCONCLUSIVE — certificate validation not established", "INCONCLUSIVO — validação do certificado não confirmada")
+	}
 	switch r.Kind {
 	case "hybrid":
 		return a.tr("YES — hybrid post-quantum key exchange", "SIM — troca de chaves pós-quântica híbrida")
@@ -74,14 +79,6 @@ func (a *app) status(r probe.Result) string {
 	default:
 		return a.tr("UNKNOWN — unrecognized negotiated group", "DESCONHECIDO — grupo negociado não reconhecido")
 	}
-}
-func (a *app) show() {
-	r := a.last
-	fmt.Fprintln(a.out, "\n"+r.Target.Address())
-	fmt.Fprintln(a.out, a.tr("Used in this connection: ", "Usado nesta conexão: ")+a.status(r.Default))
-	fmt.Fprintln(a.out, a.tr("Accepted when required: ", "Aceito quando exigido: ")+a.status(r.Required))
-	fmt.Fprintln(a.out, a.tr("Verified: from this computer to the supplied address. Not verified: hops behind the gateway, other clients and post-quantum signatures.", "Verificado: deste computador até o endereço informado. Não verificado: trechos atrás do gateway, outros clientes e assinaturas pós-quânticas."))
-	fmt.Fprintln(a.out, a.tr("TLS 1.3 and AES alone do not prove post-quantum key exchange. Failures do not establish lack of support. /details for technical details.", "TLS 1.3 e AES, sozinhos, não comprovam troca de chaves pós-quântica. Falhas não comprovam ausência de suporte. /details para detalhes técnicos."))
 }
 func (a *app) details() {
 	if a.last == nil {
@@ -189,9 +186,9 @@ func run(ctx context.Context, args []string, in *os.File, out io.Writer) int {
 	if os.Getenv("TERM") == "dumb" {
 		plain = true
 	}
-	banner := func() {
-		fmt.Fprintln(out, "PQC Check "+version+"\n"+a.tr("Did this connection use post-quantum key exchange?\n/help for commands; /exit to quit.", "Esta conexão usou troca de chaves pós-quântica?\n/help para comandos; /exit para sair."))
-	}
+	a.rich = terminal && !plain && readline.GetScreenWidth() >= 58
+	a.color = a.rich && os.Getenv("NO_COLOR") == ""
+	banner := a.banner
 	clear := func() {
 		if terminal && !plain {
 			fmt.Fprint(out, "\033[H\033[2J")
@@ -200,11 +197,11 @@ func run(ctx context.Context, args []string, in *os.File, out io.Writer) int {
 	}
 	banner()
 	if !plain && terminal {
-		rl, err := readline.NewEx(&readline.Config{Prompt: "> ", Stdin: in, Stdout: out, Stderr: out, HistoryLimit: -1, InterruptPrompt: "^C", EOFPrompt: "/exit"})
+		rl, err := readline.NewEx(&readline.Config{Prompt: a.ink("  › ", "1"), Stdin: in, Stdout: out, Stderr: out, HistoryLimit: -1, InterruptPrompt: "^C", EOFPrompt: "/exit"})
 		if err == nil {
 			defer rl.Close()
 			for {
-				fmt.Fprintln(out, a.tr("Which domain do you want to test?", "Qual domínio você quer testar?"))
+				a.composer()
 				s, e := rl.Readline()
 				if e == readline.ErrInterrupt {
 					continue
