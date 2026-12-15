@@ -12,6 +12,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -55,12 +56,16 @@ func certificate(t *testing.T) (tls.Certificate, *x509.CertPool) {
 	roots.AddCert(cert)
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, roots
 }
-func server(t *testing.T, groups []tls.CurveID, max uint16) (Target, *x509.CertPool, *int, *int, *sync.Mutex) {
+func server(t *testing.T, groups []tls.CurveID, max uint16, expected ...string) (Target, *x509.CertPool, *int, *int, *sync.Mutex) {
 	t.Helper()
 	cert, roots := certificate(t)
 	ln, e := net.Listen("tcp", "127.0.0.1:0")
 	if e != nil {
 		t.Fatal(e)
+	}
+	name := "localhost"
+	if len(expected) > 0 {
+		name = expected[0]
 	}
 	count, bytes := 0, 0
 	mu := &sync.Mutex{}
@@ -80,7 +85,7 @@ func server(t *testing.T, groups []tls.CurveID, max uint16) (Target, *x509.CertP
 					mu.Lock()
 					defer mu.Unlock()
 					count++
-					if hello.ServerName != "localhost" {
+					if hello.ServerName != name {
 						t.Error("SNI not preserved")
 					}
 					return nil, nil
@@ -183,5 +188,50 @@ func TestClassification(t *testing.T) {
 	}
 	if !strings.Contains(Source, "state.CurveID") {
 		t.Fatal("source not embedded")
+	}
+}
+
+func TestPinnedAddress(t *testing.T) {
+	for _, tc := range []struct{ name, host, first, second string }{
+		{"success", "localhost", "", ""},
+		{"second refused", "localhost", "", "refused"},
+		{"wrong hostname", "wrong.test", "certificate", "certificate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target, roots, _, _, _ := server(t, HybridGroups, tls.VersionTLS13, tc.host)
+			target.Host = tc.host
+			calls, attempts := 0, 0
+			lookup := func(_ context.Context, host string) ([]net.IPAddr, error) {
+				calls++
+				if host != tc.host {
+					t.Fatal(host)
+				}
+				return []net.IPAddr{{IP: net.ParseIP("127.0.0.2")}, {IP: net.ParseIP("127.0.0.1")}, {IP: net.ParseIP("127.0.0.3")}}, nil
+			}
+			dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+				attempts++
+				if attempts == 1 {
+					return nil, syscall.ECONNREFUSED
+				}
+				if addr != "127.0.0.1:"+target.Port || attempts > 3 {
+					t.Fatal(addr)
+				}
+				if attempts == 3 && tc.second == "refused" {
+					return nil, syscall.ECONNREFUSED
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, addr)
+			}
+			r := check(context.Background(), target, roots, time.Second, lookup, dial)
+			if calls != 1 || attempts != 3 || r.IP != "127.0.0.1" || r.Default.Failure != tc.first || r.Required.Failure != tc.second {
+				t.Fatalf("%+v calls=%d attempts=%d", r, calls, attempts)
+			}
+		})
+	}
+}
+
+func TestDNSFailure(t *testing.T) {
+	r := check(context.Background(), Target{"bad.test", "443"}, nil, time.Second, func(context.Context, string) ([]net.IPAddr, error) { return nil, &net.DNSError{IsNotFound: true} }, nil)
+	if r.IP != "" || r.Default.Failure != "dns" || r.Required.Failure != "dns" {
+		t.Fatal(r)
 	}
 }
