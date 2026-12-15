@@ -30,10 +30,10 @@ One-shot: `./pqc-check example.com` (Windows: `.\pqc-check.exe example.com`). Ex
 ```text
 example.com:443
 
+Used in this connection
 YES · POST-QUANTUM ACTIVE IN THIS CONNECTION
 This connection used post-quantum key exchange.
 
-Used in this connection: YES — hybrid post-quantum key exchange
 Accepted when required: YES
 ```
 

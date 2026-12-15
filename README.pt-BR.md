@@ -30,10 +30,10 @@ Teste único: `./pqc-check example.com` (Windows: `.\pqc-check.exe example.com`)
 ```text
 /lang pt
 example.com:443
+Usado nesta conexão
 SIM · PÓS-QUÂNTICA ATIVA NESTA CONEXÃO
 Esta conexão usou troca de chaves pós-quântica.
 
-Usado nesta conexão: SIM — troca de chaves pós-quântica híbrida
 Aceito quando exigido: SIM
 ```
 
