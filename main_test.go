@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/json"
 	"github.com/wodsonluiz/pqc-check/internal/probe"
 	"strings"
 	"testing"
@@ -102,5 +104,49 @@ func TestTerminalPresentation(t *testing.T) {
 	}
 	if visibleWidth(a.ink("PQC Check", "1")) != 9 {
 		t.Fatal("ANSI width")
+	}
+}
+
+func TestJSON(t *testing.T) {
+	var b bytes.Buffer
+	for _, input := range []string{"https://secret:pass@example.test", "/help"} {
+		b.Reset()
+		if run(context.Background(), []string{"--json", input}, nil, &b) != 2 || !json.Valid(b.Bytes()) || strings.Contains(b.String(), "secret") {
+			t.Fatal(b.String())
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b.Reset()
+	if run(ctx, []string{"--json", "https://127.0.0.1:443/secret?q=secret"}, nil, &b) != 1 || !json.Valid(b.Bytes()) || strings.Contains(b.String(), "secret") || !strings.Contains(b.String(), `"code":"canceled"`) {
+		t.Fatal(b.String())
+	}
+	b.Reset()
+	r := probe.Report{Target: probe.Target{Host: "localhost", Port: "443"}, IP: "127.0.0.1", Default: probe.Result{Verified: true, Kind: "classical", Version: tls.VersionTLS13, Group: tls.X25519}, Required: probe.Result{Kind: "failed", Failure: "timeout", Error: "secret"}}
+	if writeReport(&b, r) != 1 || !json.Valid(b.Bytes()) || strings.Contains(b.String(), "secret") {
+		t.Fatal(b.String())
+	}
+	for _, want := range []string{`"schema_version":1`, `"ip":"127.0.0.1"`, `"group":"X25519"`, `"certificate":"valid"`, `"code":"timeout"`, `"required_hybrid"`} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatal(b.String())
+		}
+	}
+}
+
+func TestMessages(t *testing.T) {
+	for _, lang := range []string{"pt", "en"} {
+		var b bytes.Buffer
+		a := app{lang: lang, out: &b, last: &probe.Report{IP: "::1"}}
+		for code, want := range map[string]string{"dns": "DNS", "timeout": a.tr("timeout", "tempo esgotado"), "refused": a.tr("refused", "recusada"), "certificate": a.tr("certificate", "certificado"), "negotiation": a.tr("negotiation", "negociação"), "unknown": a.tr("cause unknown", "causa desconhecida")} {
+			b.Reset()
+			a.last.Required = probe.Result{Kind: "failed", Failure: code}
+			a.show()
+			a.details()
+			for _, part := range []string{want, "IP: ::1", a.tr("Accepted when required?", "Aceitou quando exigida?"), a.tr("Tested: from", "Testado: deste")} {
+				if !strings.Contains(b.String(), part) {
+					t.Fatal(b.String())
+				}
+			}
+		}
 	}
 }

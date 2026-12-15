@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -80,6 +82,7 @@ type Result struct {
 }
 type Report struct {
 	Target            Target
+	IP                string
 	Default, Required Result
 }
 
@@ -96,11 +99,77 @@ func Classify(g tls.CurveID) string {
 	}
 }
 func Check(ctx context.Context, t Target, roots *x509.CertPool, timeout time.Duration) Report {
-	return Report{t, handshake(ctx, t, roots, timeout, false), handshake(ctx, t, roots, timeout, true)}
+	return check(ctx, t, roots, timeout, net.DefaultResolver.LookupIPAddr, (&net.Dialer{}).DialContext)
 }
-func handshake(ctx context.Context, t Target, roots *x509.CertPool, timeout time.Duration, required bool) Result {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+
+type lookupFunc func(context.Context, string) ([]net.IPAddr, error)
+type dialFunc func(context.Context, string, string) (net.Conn, error)
+
+func check(ctx context.Context, t Target, roots *x509.CertPool, timeout time.Duration, lookup lookupFunc, dial dialFunc) Report {
+	r := Report{Target: t}
+	first, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	ips, err := lookup(first, t.Host)
+	if err == nil && len(ips) == 0 {
+		err = errors.New("no IP addresses")
+	}
+	if err != nil {
+		r.Default = failure("dns", err)
+		r.Required = r.Default
+		return r
+	}
+	for _, ip := range ips {
+		addr := net.JoinHostPort(ip.String(), t.Port)
+		conn, e := dial(first, "tcp", addr)
+		if e != nil {
+			err = e
+			if first.Err() != nil {
+				break
+			}
+			continue
+		}
+		// Pin at TCP success, even if the first TLS handshake fails.
+		r.IP = ip.String()
+		r.Default = handshake(first, conn, t, roots, false)
+		cancel()
+		second, stop := context.WithTimeout(ctx, timeout)
+		defer stop()
+		conn, e = dial(second, "tcp", addr)
+		if e != nil {
+			r.Required = failure("tcp", e)
+		} else {
+			r.Required = handshake(second, conn, t, roots, true)
+		}
+		return r
+	}
+	r.Default = failure("tcp", err)
+	r.Required = r.Default
+	return r
+}
+
+func failure(stage string, err error) Result {
+	code := "unknown"
+	var cert *tls.CertificateVerificationError
+	var ne net.Error
+	switch {
+	case errors.As(err, &cert):
+		code = "certificate"
+	case errors.Is(err, context.Canceled):
+		code = "canceled"
+	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout():
+		code = "timeout"
+	case stage == "dns":
+		code = "dns"
+	case errors.Is(err, syscall.ECONNREFUSED) || (runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(10061))): // WSAECONNREFUSED
+		code = "refused"
+	case stage == "tls" && (strings.HasPrefix(err.Error(), "tls:") || strings.HasPrefix(err.Error(), "remote error: tls:")):
+		code = "negotiation"
+	}
+	return Result{Kind: "failed", Failure: code, Error: stage + ": " + err.Error()}
+}
+
+func handshake(ctx context.Context, raw net.Conn, t Target, roots *x509.CertPool, required bool) Result {
+	defer raw.Close()
 	config := &tls.Config{ServerName: t.Host, RootCAs: roots, MinVersion: tls.VersionTLS12}
 	if required {
 		config.MinVersion = tls.VersionTLS13
@@ -108,22 +177,10 @@ func handshake(ctx context.Context, t Target, roots *x509.CertPool, timeout time
 		config.CurvePreferences = append([]tls.CurveID(nil), HybridGroups...)
 	}
 	// No session cache: each probe performs a new, independent handshake.
-	d := tls.Dialer{NetDialer: &net.Dialer{}, Config: config}
-	c, err := d.DialContext(ctx, "tcp", t.Address())
-	if err != nil {
-		failure := "connection"
-		var certErr *tls.CertificateVerificationError
-		var netErr net.Error
-		if errors.As(err, &certErr) {
-			failure = "certificate"
-		} else if errors.Is(err, context.Canceled) {
-			failure = "canceled"
-		} else if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout() {
-			failure = "timeout"
-		}
-		return Result{Kind: "failed", Failure: failure, Error: err.Error()}
+	c := tls.Client(raw, config)
+	if err := c.HandshakeContext(ctx); err != nil {
+		return failure("tls", err)
 	}
-	defer c.Close()
-	state := c.(*tls.Conn).ConnectionState()
+	state := c.ConnectionState()
 	return Result{Kind: Classify(state.CurveID), Version: state.Version, Group: state.CurveID, Verified: len(state.VerifiedChains) > 0}
 }

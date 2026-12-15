@@ -30,14 +30,46 @@ Teste único: `./pqc-check example.com` (Windows: `.\pqc-check.exe example.com`)
 ```text
 /lang pt
 example.com:443
-Usado nesta conexão
+Usou troca de chaves pós-quântica nesta conexão?
 SIM · PÓS-QUÂNTICA ATIVA NESTA CONEXÃO
 Esta conexão usou troca de chaves pós-quântica.
 
-Aceito quando exigido: SIM
+Aceitou quando exigida? SIM
+
+Testado: deste computador até o endereço informado.
 ```
 
 A interface interativa tem cabeçalho compacto, resposta em destaque e campo de entrada separado, inspirados em terminais de programação. `NO_COLOR=1` mantém o layout sem cores; `--plain` remove a formatação de terminal. A resposta principal sempre descreve a **conexão padrão**: **SIM**, **NÃO (TLS clássico)** ou **NÃO FOI POSSÍVEL CONFIRMAR**. A aceitação de PQ quando exigida aparece separadamente e nunca substitui essa resposta.
+
+![Teste TLS local](docs/demo.gif)
+
+## JSON para CI
+
+Execute `pqc-check --json example.com`. O stdout contém um único objeto sem cores. Valem os códigos de saída acima. Exemplo real com `localhost:8443` e certificado local confiável.
+
+```json
+{
+  "default": {
+    "certificate": "valid",
+    "group": "X25519MLKEM768",
+    "kind": "hybrid",
+    "tls": "TLS 1.3"
+  },
+  "ip": "127.0.0.1",
+  "port": 8443,
+  "required_hybrid": {
+    "certificate": "valid",
+    "group": "X25519MLKEM768",
+    "kind": "hybrid",
+    "tls": "TLS 1.3"
+  },
+  "schema_version": 1,
+  "scope": "client_to_target_key_exchange_only",
+  "target": "localhost"
+}
+```
+
+Se nenhum TCP conectar, `ip` será nulo e os dois resultados indicarão o impedimento comum. Em falhas, use `reason.code`. Certificado `unconfirmed` significa que a validação não foi confirmada. Entrada inválida retorna apenas a versão e `reason.code=invalid_input`. Os códigos incluem `dns`, `timeout`, `refused`, `certificate`, `negotiation`, `canceled`, `unknown`, `unknown_group`.
 
 ## Comandos
 
@@ -54,7 +86,7 @@ A interface interativa tem cabeçalho compacto, resposta em destaque e campo de 
 
 ## O que comprova
 
-Dois handshakes TLS sobre TCP novos e independentes: padrões do cliente e, depois, TLS 1.3 oferecendo somente os grupos híbridos suportados pelo Go (X25519MLKEM768, SecP256r1MLKEM768 e SecP384r1MLKEM1024). O resultado usa `crypto/tls.ConnectionState.CurveID`; o teste padrão também reconhece MLKEM1024 puro. Certificado e hostname são validados com as raízes confiáveis do sistema; SNI é preservado para nomes DNS. Sem chamadas HTTP, varredura de portas ou dados de aplicação. Cada conexão tem timeout de 8 segundos; sem retomada de sessão. DNS e backends distintos podem gerar resultados diferentes entre testes. Os padrões do cliente podem ser influenciados por configurações `GODEBUG` do Go.
+Dois handshakes TLS sobre TCP novos e independentes: padrões do cliente e, depois, TLS 1.3 oferecendo somente os grupos híbridos suportados pelo Go (X25519MLKEM768, SecP256r1MLKEM768 e SecP384r1MLKEM1024). O resultado usa `crypto/tls.ConnectionState.CurveID`; o teste padrão também reconhece MLKEM1024 puro. Certificado e hostname são validados com as raízes confiáveis do sistema; SNI é preservado para nomes DNS. Sem chamadas HTTP, varredura de portas ou dados de aplicação. Cada conexão tem timeout de 8 segundos; sem retomada de sessão. Uma resolução por execução. Só tentamos outro IP antes da primeira conexão TCP bem-sucedida. Ambas usam o mesmo IP e porta (veja `/details`). Balanceadores ou anycast ainda podem encaminhá-las a máquinas diferentes. Os padrões do cliente podem ser influenciados por configurações `GODEBUG` do Go.
 
 Verificado: **deste computador até o endereço informado**. Não verificado: trechos atrás do gateway, outros clientes, assinaturas pós-quânticas ou a segurança geral do serviço. TLS 1.3 e AES, sozinhos, não comprovam troca de chaves pós-quântica. Troca clássica, falha de validação/conexão e grupo desconhecido são resultados separados. Falha ao exigir híbrido é inconclusiva; nunca comprova ausência de suporte PQ. Os detalhes TLS ficam indisponíveis quando o handshake falha.
 

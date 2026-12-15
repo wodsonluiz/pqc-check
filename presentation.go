@@ -91,7 +91,7 @@ func (a *app) show() {
 	fmt.Fprintln(a.out)
 	a.rule()
 	fmt.Fprintln(a.out, "  "+a.ink(r.Target.Address(), "1"))
-	fmt.Fprintln(a.out, "\n  "+a.ink(a.tr("Used in this connection", "Usado nesta conexão"), "90"))
+	fmt.Fprintln(a.out, "\n  "+a.ink(a.tr("Did this connection use post-quantum key exchange?", "Usou troca de chaves pós-quântica nesta conexão?"), "90"))
 	fmt.Fprintln(a.out, "  "+a.ink(title, "1;"+color))
 	fmt.Fprintln(a.out, "  "+explanation)
 	fmt.Fprintln(a.out)
@@ -99,16 +99,16 @@ func (a *app) show() {
 	if r.Required.Kind == "failed" || r.Required.Kind == "unknown" {
 		accepted = a.status(r.Required)
 	}
-	if (r.Required.Kind == "hybrid" || r.Required.Kind == "pq") && r.Required.Verified {
+	if r.Required.Kind == "hybrid" && r.Required.Verified {
 		accepted = a.tr("YES", "SIM")
 	}
-	fmt.Fprintln(a.out, "  "+a.tr("Accepted when required: ", "Aceito quando exigido: ")+accepted)
-	if r.Default.Kind == "classical" && (r.Required.Kind == "hybrid" || r.Required.Kind == "pq") && r.Required.Verified {
+	fmt.Fprintln(a.out, "  "+a.tr("Accepted when required? ", "Aceitou quando exigida? ")+accepted)
+	if r.Default.Verified && r.Default.Kind == "classical" && r.Required.Kind == "hybrid" && r.Required.Verified {
 		fmt.Fprintln(a.out, "  "+a.tr("The server accepted PQ when required, but the default connection did not use it.", "O servidor aceitou PQ quando exigida, mas a conexão padrão não a usou."))
 	}
 	fmt.Fprintln(a.out)
-	fmt.Fprintln(a.out, a.ink("  "+a.tr("Verified: from this computer to the supplied address.", "Verificado: deste computador até o endereço informado."), "90"))
-	fmt.Fprintln(a.out, a.ink("  "+a.tr("Not verified: hops behind the gateway, other clients and post-quantum signatures.", "Não verificado: trechos atrás do gateway, outros clientes e assinaturas pós-quânticas."), "90"))
+	fmt.Fprintln(a.out, a.ink("  "+a.tr("Tested: from this computer to the supplied address.", "Testado: deste computador até o endereço informado."), "90"))
+	fmt.Fprintln(a.out, a.ink("  "+a.tr("Not verified: internal hops, other clients and post-quantum signatures.", "Não verificado: trechos internos, outros clientes e assinaturas pós-quânticas."), "90"))
 	fmt.Fprintln(a.out, a.ink("  "+a.tr("TLS 1.3 and AES alone do not prove PQ. Failures do not prove lack of support.", "TLS 1.3 e AES, sozinhos, não comprovam PQ. Falhas não comprovam ausência de suporte."), "90"))
 	fmt.Fprintln(a.out, "\n  "+a.tr("/details technical details  ·  Enter another domain to test again.", "/details detalhes técnicos  ·  Digite outro domínio para testar novamente."))
 }

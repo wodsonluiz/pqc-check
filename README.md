@@ -30,14 +30,46 @@ One-shot: `./pqc-check example.com` (Windows: `.\pqc-check.exe example.com`). Ex
 ```text
 example.com:443
 
-Used in this connection
+Did this connection use post-quantum key exchange?
 YES · POST-QUANTUM ACTIVE IN THIS CONNECTION
 This connection used post-quantum key exchange.
 
-Accepted when required: YES
+Accepted when required? YES
+
+Tested: from this computer to the supplied address.
 ```
 
 The interactive view uses a compact header, a prominent verdict and a separated input area inspired by coding terminals. `NO_COLOR=1` keeps the layout without colors; `--plain` removes terminal styling. The headline always describes the **default connection**: **YES**, **NO (classical TLS)**, or **COULD NOT CONFIRM**. Acceptance when PQ is required is a separate result; it never overrides that headline.
+
+![Local TLS test](docs/demo.gif)
+
+## JSON for CI
+
+Run `pqc-check --json example.com`. Standard output contains one uncolored object. The exit codes above apply. Actual output for `localhost:8443` with a trusted local certificate follows.
+
+```json
+{
+  "default": {
+    "certificate": "valid",
+    "group": "X25519MLKEM768",
+    "kind": "hybrid",
+    "tls": "TLS 1.3"
+  },
+  "ip": "127.0.0.1",
+  "port": 8443,
+  "required_hybrid": {
+    "certificate": "valid",
+    "group": "X25519MLKEM768",
+    "kind": "hybrid",
+    "tls": "TLS 1.3"
+  },
+  "schema_version": 1,
+  "scope": "client_to_target_key_exchange_only",
+  "target": "localhost"
+}
+```
+
+If TCP never connects, `ip` is null and both results show the shared blocker. On failure inspect `reason.code`. An `unconfirmed` certificate means verification was not established. Invalid input returns only the schema version and `reason.code=invalid_input`. Codes include `dns`, `timeout`, `refused`, `certificate`, `negotiation`, `canceled`, `unknown`, `unknown_group`.
 
 ## Commands
 
@@ -54,7 +86,7 @@ The interactive view uses a compact header, a prominent verdict and a separated 
 
 ## What it proves
 
-Two independent, fresh TLS-over-TCP handshakes: client defaults, then TLS 1.3 offering only Go's supported hybrid groups (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024). Results use `crypto/tls.ConnectionState.CurveID`; the default probe also recognizes pure MLKEM1024. Certificates and hostname are validated against system trust roots; SNI is preserved for DNS names. No HTTP requests, port scans or application data. Each probe has an 8-second timeout; no session resumption. Different DNS/backend choices can produce different results between probes. Client defaults can be influenced by Go's `GODEBUG` settings.
+Two independent, fresh TLS-over-TCP handshakes: client defaults, then TLS 1.3 offering only Go's supported hybrid groups (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024). Results use `crypto/tls.ConnectionState.CurveID`; the default probe also recognizes pure MLKEM1024. Certificates and hostname are validated against system trust roots; SNI is preserved for DNS names. No HTTP requests, port scans or application data. Each probe has an 8-second timeout; no session resumption. One lookup per run. Only before TCP succeeds can another address be tried. Both connections use the same IP and port (see `/details`). Load balancing or anycast can still route them to different machines. Client defaults can be influenced by Go's `GODEBUG` settings.
 
 Verified: **from this computer to the supplied address**. Not verified: hops behind the gateway, other clients, post-quantum signatures, or the overall security of the service. TLS 1.3 and AES alone do not prove post-quantum key exchange. Classical, failed validation/connection, and unknown groups are separate outcomes. A failed required-hybrid handshake is inconclusive; it never proves the server lacks PQ support. TLS details are unavailable when a handshake fails.
 

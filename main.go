@@ -7,9 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
+
 	"strings"
-	"time"
 
 	"github.com/chzyer/readline"
 	"github.com/wodsonluiz/pqc-check/internal/probe"
@@ -67,17 +66,23 @@ func (a *app) status(r probe.Result) string {
 		return a.tr("NO — classical key exchange in this connection", "NÃO — troca clássica nesta conexão")
 	case "failed":
 		switch r.Failure {
+		case "dns":
+			return a.tr("INCONCLUSIVE — DNS lookup failed. Check the domain and DNS settings.", "INCONCLUSIVO — falha de DNS. Confira o domínio e o DNS.")
+		case "refused":
+			return a.tr("INCONCLUSIVE — connection refused. Check the port and service.", "INCONCLUSIVO — conexão recusada. Confira a porta e o serviço.")
+		case "negotiation":
+			return a.tr("INCONCLUSIVE — TLS negotiation failed. Review TLS settings in /details.", "INCONCLUSIVO — falha na negociação TLS. Veja /details e confira a configuração TLS.")
 		case "certificate":
-			return a.tr("INCONCLUSIVE — certificate validation failed", "INCONCLUSIVO — falha na validação do certificado")
+			return a.tr("INCONCLUSIVE — certificate validation failed. Check the hostname and certificate chain.", "INCONCLUSIVO — falha na validação do certificado. Confira o domínio e a cadeia do certificado.")
 		case "timeout":
-			return a.tr("INCONCLUSIVE — timeout", "INCONCLUSIVO — tempo esgotado")
+			return a.tr("INCONCLUSIVE — timeout. Check connectivity and retry.", "INCONCLUSIVO — tempo esgotado. Confira a rede e tente novamente.")
 		case "canceled":
-			return a.tr("INCONCLUSIVE — canceled", "INCONCLUSIVO — cancelado")
+			return a.tr("INCONCLUSIVE — canceled. Retry the test.", "INCONCLUSIVO — cancelado. Repita o teste.")
 		default:
-			return a.tr("INCONCLUSIVE — TLS connection failed", "INCONCLUSIVO — falha na conexão TLS")
+			return a.tr("INCONCLUSIVE — cause unknown. Retry and see /details.", "INCONCLUSIVO — causa desconhecida. Repita e veja /details.")
 		}
 	default:
-		return a.tr("UNKNOWN — unrecognized negotiated group", "DESCONHECIDO — grupo negociado não reconhecido")
+		return a.tr("UNKNOWN — unrecognized negotiated group. Check /details.", "DESCONHECIDO — grupo negociado não reconhecido. Veja /details.")
 	}
 }
 func (a *app) details() {
@@ -86,6 +91,9 @@ func (a *app) details() {
 		return
 	}
 	fmt.Fprintf(a.out, "%s: %s\n%s: %s\n", a.tr("Target", "Alvo"), a.last.Target.Host, a.tr("Port", "Porta"), a.last.Target.Port)
+	if a.last.IP != "" {
+		fmt.Fprintln(a.out, "IP:", a.last.IP)
+	}
 	for i, r := range []probe.Result{a.last.Default, a.last.Required} {
 		label := a.tr("Default", "Padrão")
 		if i == 1 {
@@ -144,9 +152,7 @@ func (a *app) input(ctx context.Context, s string, clear func()) bool {
 			return false
 		}
 		fmt.Fprintln(a.out, a.tr("Testing two independent TLS connections…", "Testando duas conexões TLS independentes…"))
-		testCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
-		defer stop()
-		r := probe.Check(testCtx, t, nil, 8*time.Second)
+		r := measure(ctx, t)
 		a.last = &r
 		a.show()
 	}
@@ -154,17 +160,28 @@ func (a *app) input(ctx context.Context, s string, clear func()) bool {
 }
 func run(ctx context.Context, args []string, in *os.File, out io.Writer) int {
 	a := &app{lang: "en", out: out}
-	plain := false
+	plain, asJSON := false, false
 	var target []string
 	for _, s := range args {
-		if s == "--plain" {
+		if s == "--json" {
+			asJSON = true
+		} else if s == "--plain" {
 			plain = true
 		} else {
 			target = append(target, s)
 		}
 	}
+	if asJSON {
+		if len(target) == 1 {
+			if t, err := probe.Parse(target[0]); err == nil {
+				return writeReport(out, measure(ctx, t))
+			}
+		}
+		fmt.Fprintln(out, `{"schema_version":1,"reason":{"code":"invalid_input"}}`)
+		return 2
+	}
 	if len(target) > 1 {
-		fmt.Fprintln(out, "Usage: pqc-check [--plain] [domain[:port] | HTTPS-URL]")
+		fmt.Fprintln(out, "Usage: pqc-check [--plain] [--json] [domain[:port] | HTTPS-URL]")
 		return 2
 	}
 	if len(target) == 1 {
@@ -177,10 +194,7 @@ func run(ctx context.Context, args []string, in *os.File, out io.Writer) int {
 			return 2
 		}
 		a.input(ctx, target[0], func() {})
-		if a.last.Default.Kind == "failed" || a.last.Required.Kind == "failed" || a.last.Default.Kind == "unknown" || a.last.Required.Kind == "unknown" {
-			return 1
-		}
-		return 0
+		return exitCode(*a.last)
 	}
 	terminal := readline.IsTerminal(int(in.Fd())) && readline.IsTerminal(int(os.Stdout.Fd()))
 	if os.Getenv("TERM") == "dumb" {
