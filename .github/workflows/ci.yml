@@ -23,6 +23,7 @@ jobs:
       - name: Native binary smoke test
         env:
           MSYS_NO_PATHCONV: '1'
+          CGO_ENABLED: '0'
         shell: bash
         run: |
           go build -o smoke.exe .
