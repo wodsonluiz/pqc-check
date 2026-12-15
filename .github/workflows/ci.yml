@@ -1,5 +1,11 @@
 name: CI and release
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing annotated version tag to publish (never replaced)'
+        required: true
+        type: string
   pull_request:
   push:
     branches: [main]
@@ -30,8 +36,10 @@ jobs:
           ./smoke.exe /version
           printf '/lang pt\n/help\n/code\n/details\n/clear\n/exit\n' | ./smoke.exe --plain
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: test
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -47,14 +55,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          test "$(git cat-file -t "$GITHUB_REF_NAME")" = tag
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          # Read the remote tag object without trusting checkout's local tag ref.
+          git fetch origin "refs/tags/$RELEASE_TAG"
+          test "$(git cat-file -t FETCH_HEAD)" = tag
+          git checkout --detach FETCH_HEAD
           git merge-base --is-ancestor HEAD origin/main
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --slurp > /tmp/releases.json
-          jq -e --arg tag "$GITHUB_REF_NAME" '[.[][] | select(.tag_name == $tag)] | length == 0' /tmp/releases.json
-      - run: bash scripts/build.sh "$GITHUB_REF_NAME"
+          jq -e --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name == $tag)] | length == 0' /tmp/releases.json
+      - run: bash scripts/build.sh "$RELEASE_TAG"
       - name: Publish immutable assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS --verify-tag --title "PQC Check $GITHUB_REF_NAME" --notes "Standalone macOS and Windows executables. Verify SHA256SUMS before running. Binaries are unsigned. See README for scope and limitations."
+          gh release create "$RELEASE_TAG" dist/*.zip dist/SHA256SUMS --verify-tag --title "PQC Check $GITHUB_REF_NAME" --notes "Standalone macOS and Windows executables. Verify SHA256SUMS before running. Binaries are unsigned. See README for scope and limitations."
