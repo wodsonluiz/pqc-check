@@ -91,20 +91,20 @@ func (a *app) show() {
 	fmt.Fprintln(a.out)
 	a.rule()
 	fmt.Fprintln(a.out, "  "+a.ink(r.Target.Address(), "1"))
-	fmt.Fprintln(a.out, "\n  "+a.ink(title, "1;"+color))
+	fmt.Fprintln(a.out, "\n  "+a.ink(a.tr("Used in this connection", "Usado nesta conexão"), "90"))
+	fmt.Fprintln(a.out, "  "+a.ink(title, "1;"+color))
 	fmt.Fprintln(a.out, "  "+explanation)
 	fmt.Fprintln(a.out)
-	fmt.Fprintln(a.out, "  "+a.tr("Used in this connection: ", "Usado nesta conexão: ")+a.status(r.Default))
 	accepted := a.tr("COULD NOT CONFIRM", "NÃO FOI POSSÍVEL CONFIRMAR")
+	if r.Required.Kind == "failed" || r.Required.Kind == "unknown" {
+		accepted = a.status(r.Required)
+	}
 	if (r.Required.Kind == "hybrid" || r.Required.Kind == "pq") && r.Required.Verified {
 		accepted = a.tr("YES", "SIM")
 	}
 	fmt.Fprintln(a.out, "  "+a.tr("Accepted when required: ", "Aceito quando exigido: ")+accepted)
 	if r.Default.Kind == "classical" && (r.Required.Kind == "hybrid" || r.Required.Kind == "pq") && r.Required.Verified {
 		fmt.Fprintln(a.out, "  "+a.tr("The server accepted PQ when required, but the default connection did not use it.", "O servidor aceitou PQ quando exigida, mas a conexão padrão não a usou."))
-	}
-	if accepted == a.tr("COULD NOT CONFIRM", "NÃO FOI POSSÍVEL CONFIRMAR") {
-		fmt.Fprintln(a.out, "  "+a.status(r.Required))
 	}
 	fmt.Fprintln(a.out)
 	fmt.Fprintln(a.out, a.ink("  "+a.tr("Verified: from this computer to the supplied address.", "Verificado: deste computador até o endereço informado."), "90"))
