@@ -2,6 +2,10 @@
 
 English · [Português do Brasil](README.pt-BR.md)
 
+[![Build](https://img.shields.io/github/actions/workflow/status/wodsonluiz/pqc-check/ci.yml?branch=main&event=push&label=build)](https://github.com/wodsonluiz/pqc-check/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/wodsonluiz/pqc-check/ci.yml?branch=main&event=push&label=tests)](https://github.com/wodsonluiz/pqc-check/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/wodsonluiz/pqc-check?label=version)](https://github.com/wodsonluiz/pqc-check/releases/latest)
+
 Did the connection I just tested use post-quantum key exchange? A small terminal app, with no account, AI, telemetry or runtime installation.
 
 ## Download and run

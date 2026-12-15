@@ -2,6 +2,10 @@
 
 [English](README.md) · Português do Brasil
 
+[![Build](https://img.shields.io/github/actions/workflow/status/wodsonluiz/pqc-check/ci.yml?branch=main&event=push&label=build)](https://github.com/wodsonluiz/pqc-check/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/wodsonluiz/pqc-check/ci.yml?branch=main&event=push&label=tests)](https://github.com/wodsonluiz/pqc-check/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/wodsonluiz/pqc-check?label=version)](https://github.com/wodsonluiz/pqc-check/releases/latest)
+
 A conexão que acabei de testar usou troca de chaves pós-quântica? Um app de terminal sem conta, IA, telemetria ou instalação de runtime.
 
 ## Baixar e executar
