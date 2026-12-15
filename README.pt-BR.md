@@ -30,9 +30,14 @@ Teste único: `./pqc-check example.com` (Windows: `.\pqc-check.exe example.com`)
 ```text
 /lang pt
 example.com:443
+SIM · PÓS-QUÂNTICA ATIVA NESTA CONEXÃO
+Esta conexão usou troca de chaves pós-quântica.
+
 Usado nesta conexão: SIM — troca de chaves pós-quântica híbrida
-Aceito quando exigido: SIM — troca de chaves pós-quântica híbrida
+Aceito quando exigido: SIM
 ```
+
+A interface interativa tem cabeçalho compacto, resposta em destaque e campo de entrada separado, inspirados em terminais de programação. `NO_COLOR=1` mantém o layout sem cores; `--plain` remove a formatação de terminal. A resposta principal sempre descreve a **conexão padrão**: **SIM**, **NÃO (TLS clássico)** ou **NÃO FOI POSSÍVEL CONFIRMAR**. A aceitação de PQ quando exigida aparece separadamente e nunca substitui essa resposta.
 
 ## Comandos
 
@@ -55,14 +60,21 @@ Verificado: **deste computador até o endereço informado**. Não verificado: tr
 
 ## Build e release (somente mantenedores)
 
-Go **1.27.5**, Git, Bash, ZIP e `shasum` são ferramentas de build, dispensadas pelo usuário final. MIT; consulte [LICENSE](LICENSE) e [avisos de terceiros](THIRD_PARTY_NOTICES.md), incluídos nos pacotes.
+Go **1.27.5**, Git, Bash, ZIP e `shasum` (mais Python 3 para planejar/testar releases) são ferramentas de build, dispensadas pelo usuário final. MIT; consulte [LICENSE](LICENSE) e [avisos de terceiros](THIRD_PARTY_NOTICES.md), incluídos nos pacotes.
 
 ```sh
 go test -race ./...
 go vet ./...
+python3 -m unittest discover -s scripts -p 'test_*.py'
 bash scripts/build.sh v0.1.0
-# Na main limpa e exatamente sincronizada com origin/main:
+# Release manual opcional, na main limpa e sincronizada com origin/main:
 bash scripts/release.sh v0.1.0
 ```
 
-Build valida SemVer estável, injeta a versão e cria quatro ZIPs sem CGO e `dist/SHA256SUMS`. Release verifica main, árvore limpa, sincronização e tag inédita, roda testes, cria tag anotada e envia **somente essa tag**. O CI testa PRs em macOS, Windows e Linux; uma tag de versão gera e publica uma nova GitHub Release com `GITHUB_TOKEN`. Tags e releases existentes nunca são substituídas. A tag é a fonte da versão publicada; não há servidor de deploy. Servidores TLS locais cobrem híbrido, clássico, fallback TLS 1.2, certificado inválido, timeout e cancelamento; testes de entradas e comandos não dependem de domínios públicos.
+Build valida SemVer estável, injeta a versão e cria quatro ZIPs sem CGO e `dist/SHA256SUMS`. PRs rodam testes em macOS, Windows e Linux e geram ZIPs candidatos para download em **Actions → execução → Artifacts** (os artefatos de PR exigem login no GitHub).
+
+**Cada PR mesclado na `main` publica automaticamente a próxima versão patch**, começando em `v0.1.1` após `v0.1.0`. Após os testes passarem, o workflow cria uma tag anotada no commit do merge, compila os quatro pacotes e publica uma release com descrição breve baseada no título do PR, número do PR e link das alterações. Merges simultâneos tentam o próximo número sem substituir tags; reexecuções reutilizam a tag do merge e preservam releases existentes. A tag é a única fonte da versão publicada. Somente o job de release recebe `contents: write`; usa `GITHUB_TOKEN`, sem segredo adicional ou servidor de deploy. Pushes diretos na main rodam CI, sem release automática.
+
+O comando opcional `scripts/release.sh vX.Y.Z` verifica main, árvore limpa, sincronização e tag inédita, roda testes e envia **somente a tag anotada**. Tags manuais continuam publicando pelo CI. Para recuperar uma tag existente ainda não publicada, use **Actions → CI and release → Run workflow**, selecionando `main` e a tag existente. Releases nunca são sobrescritas.
+
+Servidores TLS locais cobrem híbrido, clássico, fallback TLS 1.2, certificado inválido, timeout e cancelamento. Testes da resposta cobrem os dois idiomas e resultados desconhecidos ou sem validação. Repositórios Git locais testam numeração patch, tags anotadas, concorrência e reexecução. Nenhum teste exige domínio público.

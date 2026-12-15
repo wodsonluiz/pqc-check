@@ -29,9 +29,15 @@ One-shot: `./pqc-check example.com` (Windows: `.\pqc-check.exe example.com`). Ex
 
 ```text
 example.com:443
+
+YES · POST-QUANTUM ACTIVE IN THIS CONNECTION
+This connection used post-quantum key exchange.
+
 Used in this connection: YES — hybrid post-quantum key exchange
-Accepted when required: YES — hybrid post-quantum key exchange
+Accepted when required: YES
 ```
+
+The interactive view uses a compact header, a prominent verdict and a separated input area inspired by coding terminals. `NO_COLOR=1` keeps the layout without colors; `--plain` removes terminal styling. The headline always describes the **default connection**: **YES**, **NO (classical TLS)**, or **COULD NOT CONFIRM**. Acceptance when PQ is required is a separate result; it never overrides that headline.
 
 ## Commands
 
@@ -54,14 +60,21 @@ Verified: **from this computer to the supplied address**. Not verified: hops beh
 
 ## Build and release (maintainers only)
 
-Go **1.27.5**, Git, Bash, ZIP and `shasum` are build tools, not end-user requirements. MIT; see [LICENSE](LICENSE) and bundled [third-party notices](THIRD_PARTY_NOTICES.md).
+Go **1.27.5**, Git, Bash, ZIP and `shasum` (plus Python 3 for release planning/tests) are build tools, not end-user requirements. MIT; see [LICENSE](LICENSE) and bundled [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ```sh
 go test -race ./...
 go vet ./...
+python3 -m unittest discover -s scripts -p 'test_*.py'
 bash scripts/build.sh v0.1.0
-# On clean main, exactly synchronized with origin/main:
+# Optional manual release on clean main matching origin/main:
 bash scripts/release.sh v0.1.0
 ```
 
-Build validates stable SemVer, embeds the version, and creates four CGO-free ZIPs plus `dist/SHA256SUMS`. Release checks main, clean tree, remote sync and unused tag, runs tests, creates an annotated tag and pushes **only that tag**. CI tests PRs on macOS, Windows and Linux; a version tag builds and creates a new GitHub Release via `GITHUB_TOKEN`. Existing tags/releases are never replaced. The tag is the published version source; no deployment server. Offline local TLS fixtures cover hybrid, classical, TLS 1.2 fallback, invalid certificate, timeout and cancellation; input and command tests require no public domain.
+Build validates stable SemVer, embeds the version, and creates four CGO-free ZIPs plus `dist/SHA256SUMS`. PRs run tests on macOS, Windows and Linux and build downloadable candidate ZIPs under **Actions → run → Artifacts** (GitHub sign-in required for PR artifacts).
+
+**Every PR merged into `main` automatically publishes the next patch version**, starting with `v0.1.1` after `v0.1.0`. After tests pass, the workflow creates an annotated tag on the merge commit, builds all four packages, and publishes a release with a brief PR-title description, PR number and comparison link. Concurrent merges retry version allocation without replacing tags; reruns reuse the merge's tag and leave existing releases unchanged. The tag is the sole published version source. Only the release job receives `contents: write`; it uses `GITHUB_TOKEN` and needs no extra secret or deployment server. Direct pushes to main run CI but do not auto-release.
+
+The optional `scripts/release.sh vX.Y.Z` checks main, clean tree, remote sync and an unused tag, runs tests, then pushes **only the annotated tag**. Manual tags still publish through CI. To recover an unpublished existing tag, run **Actions → CI and release → Run workflow**, using `main` and the existing tag. Existing releases are never overwritten.
+
+Offline local TLS fixtures cover hybrid, classical, TLS 1.2 fallback, invalid certificate, timeout and cancellation. Verdict tests cover both languages and unverified/unknown results. Local bare-Git fixtures test patch numbering, annotated tags, concurrent releases and idempotent retries. No test requires a public domain.

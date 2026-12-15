@@ -49,3 +49,58 @@ func TestStatus(t *testing.T) {
 		t.Fatal("unknown")
 	}
 }
+
+// A prominent verdict must describe the default connection, never the forced
+// probe or a successful key exchange without certificate verification.
+func TestConnectionVerdicts(t *testing.T) {
+	for _, lang := range []string{"en", "pt"} {
+		for _, tc := range []struct {
+			name, kind string
+			verified   bool
+			required   string
+			want       string
+		}{
+			{"hybrid", "hybrid", true, "hybrid", "YES · POST-QUANTUM ACTIVE"},
+			{"pure PQ", "pq", true, "hybrid", "YES · POST-QUANTUM ACTIVE"},
+			{"classical with support", "classical", true, "hybrid", "NO · POST-QUANTUM NOT USED"},
+			{"classical forced fails", "classical", true, "failed", "NO · POST-QUANTUM NOT USED"},
+			{"timeout but forced succeeds", "failed", false, "hybrid", "? COULD NOT CONFIRM"},
+			{"unknown", "unknown", true, "hybrid", "? COULD NOT CONFIRM"},
+			{"unverified", "hybrid", false, "hybrid", "? COULD NOT CONFIRM"},
+		} {
+			t.Run(lang+"/"+tc.name, func(t *testing.T) {
+				var b bytes.Buffer
+				a := &app{lang: lang, out: &b, last: &probe.Report{Target: probe.Target{Host: "example.test", Port: "443"}, Default: probe.Result{Kind: tc.kind, Verified: tc.verified}, Required: probe.Result{Kind: tc.required, Verified: tc.required == "hybrid"}}}
+				title, _, _ := a.verdict(a.last.Default)
+				want := tc.want
+				if lang == "pt" {
+					want = strings.NewReplacer("YES · POST-QUANTUM ACTIVE", "SIM · PÓS-QUÂNTICA ATIVA", "NO · POST-QUANTUM NOT USED", "NÃO · PÓS-QUÂNTICA NÃO USADA", "? COULD NOT CONFIRM", "? NÃO FOI POSSÍVEL CONFIRMAR").Replace(want)
+				}
+				if !strings.HasPrefix(title, want) {
+					t.Fatalf("got %q, want %q", title, want)
+				}
+				a.show()
+				if strings.Contains(b.String(), "\033") {
+					t.Fatal("plain output contains escape codes")
+				}
+				if tc.kind == "classical" && tc.required == "hybrid" && !strings.Contains(b.String(), a.tr("default connection did not use it", "conexão padrão não a usou")) {
+					t.Fatal(b.String())
+				}
+			})
+		}
+	}
+}
+func TestTerminalPresentation(t *testing.T) {
+	var b bytes.Buffer
+	a := &app{lang: "pt", out: &b, rich: true, color: true}
+	a.banner()
+	a.composer()
+	for _, s := range []string{"╭", "PQC Check", "Sua conexão", "Qual domínio", "/help", "/exit"} {
+		if !strings.Contains(b.String(), s) {
+			t.Fatal(s)
+		}
+	}
+	if visibleWidth(a.ink("PQC Check", "1")) != 9 {
+		t.Fatal("ANSI width")
+	}
+}
