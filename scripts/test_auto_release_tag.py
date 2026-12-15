@@ -21,7 +21,7 @@ class AutoTagTests(unittest.TestCase):
         self.git("push", "-q", "origin", "HEAD:refs/heads/main")
         self.git("commit", "--allow-empty", "-qm", "merged PR")
         self.head = self.git("rev-parse", "HEAD")
-        self.event = {"pull_request": {"title": "Clearer result", "number": 1}}
+        self.event = {"pull_request": {"title": "Conexão mais clara — 更清晰", "number": 1}}
 
     def tearDown(self):
         os.chdir(self.cwd)
@@ -39,7 +39,7 @@ class AutoTagTests(unittest.TestCase):
         retry, _ = create_tag(self.head, self.event, "example/test")
         self.assertEqual(retry, tag)
         self.assertEqual(before, self.git("ls-remote", "--tags", "origin"))
-        self.assertIn("Clearer result (#1)", description)
+        self.assertIn("Conexão mais clara — 更清晰 (#1)", description)
 
     def test_competing_merge_gets_next_version_without_replacing_tag(self):
         original_run = subprocess.run

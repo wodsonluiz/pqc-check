@@ -9,7 +9,7 @@ from pathlib import Path
 STABLE = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
 def git(*args):
-    return subprocess.check_output(["git", *args], text=True).strip()
+    return subprocess.check_output(["git", *args], text=True, encoding="utf-8").strip()
 
 def plan(commit):
     tags = []
@@ -48,13 +48,13 @@ def main():
     commit = git("rev-parse", args.commit + "^{commit}")
     tag, previous, reused = plan(commit)
     if args.github_output:
-        with open(args.github_output, "a") as f:
+        with open(args.github_output, "a", encoding="utf-8", newline="\n") as f:
             f.write(f"tag={tag}\nreused={str(reused).lower()}\n")
     if args.notes:
-        event = json.loads(Path(args.event).read_text()) if args.event else {}
+        event = json.loads(Path(args.event).read_text(encoding="utf-8")) if args.event else {}
         path = Path(args.notes)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(notes(event, tag, previous, args.repository))
+        path.write_text(notes(event, tag, previous, args.repository), encoding="utf-8")
     print(tag)
 
 if __name__ == "__main__":

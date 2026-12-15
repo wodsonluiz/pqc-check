@@ -19,7 +19,7 @@ def create_tag(commit, event, repository, remote="origin", attempts=8):
         description = notes(event, tag, previous, repository)
         payload = (f"object {commit}\ntype commit\ntag {tag}\n"
                    f"tagger {git('var', 'GIT_COMMITTER_IDENT')}\n\n{description}")
-        obj = subprocess.check_output(["git", "mktag"], input=payload, text=True).strip()
+        obj = subprocess.check_output(["git", "mktag"], input=payload.encode("utf-8")).decode("ascii").strip()
         # Push the object directly: no local tag is created or replaced on failure.
         result = subprocess.run(["git", "push", remote, f"{obj}:refs/tags/{tag}"], capture_output=True, text=True)
         if result.returncode == 0:
@@ -40,11 +40,11 @@ def main():
     parser.add_argument("--notes", required=True)
     args = parser.parse_args()
     commit = git("rev-parse", args.commit + "^{commit}")
-    tag, description = create_tag(commit, json.loads(Path(args.event).read_text()), args.repository)
+    tag, description = create_tag(commit, json.loads(Path(args.event).read_text(encoding="utf-8")), args.repository)
     path = Path(args.notes)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(description)
-    with open(args.github_output, "a") as f:
+    path.write_text(description, encoding="utf-8")
+    with open(args.github_output, "a", encoding="utf-8", newline="\n") as f:
         f.write(f"tag={tag}\n")
     print(tag)
 
