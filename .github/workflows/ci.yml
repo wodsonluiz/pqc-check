@@ -20,6 +20,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.5'
@@ -68,4 +70,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$RELEASE_TAG" dist/*.zip dist/SHA256SUMS --verify-tag --title "PQC Check $GITHUB_REF_NAME" --notes "Standalone macOS and Windows executables. Verify SHA256SUMS before running. Binaries are unsigned. See README for scope and limitations."
+          gh release create "$RELEASE_TAG" dist/*.zip dist/SHA256SUMS --verify-tag --title "PQC Check $RELEASE_TAG" --notes "Standalone macOS and Windows executables. Verify SHA256SUMS before running. Binaries are unsigned. See README for scope and limitations."
