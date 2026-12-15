@@ -21,6 +21,8 @@ jobs:
       - run: go test -race ./...
       - run: go vet ./...
       - name: Native binary smoke test
+        env:
+          MSYS_NO_PATHCONV: '1'
         shell: bash
         run: |
           go build -o smoke.exe .
